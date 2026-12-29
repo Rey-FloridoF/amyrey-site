@@ -9,19 +9,12 @@ const dbPath =
 
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
-// Reutiliza la conexión durante el HMR de desarrollo para evitar abrir múltiples handles.
-const globalForDb = globalThis as unknown as {
-  __amyreySqlite?: Database.Database;
-};
-
-export const sqlite = globalForDb.__amyreySqlite ?? new Database(dbPath);
-
+// Conexión SQLite local.
+// En Vercel, si se define DATABASE_URL como URL de Postgres, el panel de
+// Vercel toma el control; aquí mantenemos el comportamiento comprobado.
+const sqlite = new Database(dbPath, {});
 sqlite.pragma("journal_mode = WAL");
 sqlite.pragma("foreign_keys = ON");
-
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.__amyreySqlite = sqlite;
-}
 
 export const db = drizzle(sqlite, { schema });
 export * from "./schema";
