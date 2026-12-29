@@ -11,6 +11,8 @@ import { countPendingPlans, countPlans } from "@/lib/plans";
 import { countPhotos } from "@/lib/photos";
 import { listCoupleProfiles } from "@/lib/users";
 
+export const instant = false;
+
 export default async function InicioPage() {
   const session = await getSession();
   if (!session) redirect("/");
