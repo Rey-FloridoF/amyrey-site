@@ -1,8 +1,7 @@
 "use server";
 
-import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { db, photos } from "@/db";
+import { db } from "@/prisma/db";
 import { getSession } from "@/lib/auth";
 import {
   createImageUploadSignature,
@@ -57,11 +56,10 @@ export async function registerPhoto(input: {
     return { ok: false, error: "La foto no es válida." };
   }
 
-  const existing = db
-    .select({ id: photos.id })
-    .from(photos)
-    .where(eq(photos.publicId, publicId))
-    .get();
+  const existing = await db.orm.public.Photo
+    .select("id")
+    .where({ publicId })
+    .first();
   if (existing) return { ok: true };
 
   const image = await fetchCloudinaryImage(publicId);
@@ -70,17 +68,15 @@ export async function registerPhoto(input: {
   }
 
   try {
-    db.insert(photos)
-      .values({
-        publicId: image.publicId,
-        secureUrl: image.secureUrl,
-        width: image.width,
-        height: image.height,
-        format: image.format,
-        bytes: image.bytes,
-        uploadedById: session.user.id,
-      })
-      .run();
+    await db.orm.public.Photo.create({
+      publicId: image.publicId,
+      secureUrl: image.secureUrl,
+      width: image.width,
+      height: image.height,
+      format: image.format,
+      bytes: image.bytes,
+      uploadedById: session.user.id,
+    });
   } catch {
     return { ok: false, error: "No se pudo guardar la foto en el álbum." };
   }
@@ -101,11 +97,9 @@ export async function deletePhoto(
     return { ok: false, error: "La foto no es válida." };
   }
 
-  const photo = db
-    .select({ id: photos.id, publicId: photos.publicId })
-    .from(photos)
-    .where(eq(photos.id, photoId))
-    .get();
+  const photo = await db.orm.public.Photo
+    .select("id", "publicId")
+    .first({ id: photoId });
   if (!photo) {
     return { ok: false, error: "La foto ya no existe." };
   }
@@ -115,7 +109,7 @@ export async function deletePhoto(
     return { ok: false, error: "No se pudo eliminar la foto de Cloudinary." };
   }
 
-  db.delete(photos).where(eq(photos.id, photoId)).run();
+  await db.orm.public.Photo.where({ id: photoId }).deleteAll();
   revalidatePath("/recuerdos");
   revalidatePath("/inicio");
   return { ok: true };

@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "buildCommand": "npm run db:contract && prisma db init --no-advance-ref --db \"${DATABASE_URL_UNPOOLED:-$DATABASE_URL}\" && next build"
+}

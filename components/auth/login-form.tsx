@@ -14,7 +14,7 @@ import {
   Venus,
 } from "lucide-react";
 import { loginAction, type AuthState } from "@/app/actions/auth";
-import type { Sex } from "@/db/schema";
+import type { Sex } from "@/lib/auth";
 import { HeartMark } from "@/components/romantic/heart-mark";
 import { Button } from "@/components/ui/button";
 import {

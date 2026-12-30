@@ -11,7 +11,7 @@ import {
   MessageCircleHeart,
 } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth";
-import type { Sex } from "@/db/schema";
+import type { Sex } from "@/lib/auth";
 import { HeartMark } from "@/components/romantic/heart-mark";
 import { Button } from "@/components/ui/button";
 

@@ -1,5 +1,5 @@
-import { asc, count, eq, ne } from "drizzle-orm";
-import { db, notes, users, type Sex } from "@/db";
+import { db } from "@/prisma/db";
+import type { Sex } from "@/lib/auth";
 
 const MONTHS_ES = [
   "ene",
@@ -49,44 +49,38 @@ export type ChatNote = {
   dateKey: string;
 };
 
-export function listNotes(): ChatNote[] {
+export async function listNotes(): Promise<ChatNote[]> {
   const now = new Date();
 
-  return db
-    .select({
-      id: notes.id,
-      body: notes.body,
-      senderId: notes.senderId,
-      senderName: users.name,
-      senderSex: users.sex,
-      createdAt: notes.createdAt,
-    })
-    .from(notes)
-    .innerJoin(users, eq(notes.senderId, users.id))
-    .orderBy(asc(notes.createdAt), asc(notes.id))
-    .all()
-    .map((row) => ({
-      id: row.id,
-      body: row.body,
-      senderId: row.senderId,
-      senderName: row.senderName,
-      senderSex: row.senderSex,
-      timeLabel: `${pad(row.createdAt.getHours())}:${pad(row.createdAt.getMinutes())}`,
-      dateLabel: formatDateLabel(row.createdAt, now),
-      dateKey: `${row.createdAt.getFullYear()}-${pad(row.createdAt.getMonth() + 1)}-${pad(row.createdAt.getDate())}`,
-    }));
+  const rows = await db.orm.public.Note
+    .select("id", "body", "senderId", "createdAt")
+    .include("user", (u) => u.select("name", "sex"))
+    .orderBy([(n) => n.createdAt.asc(), (n) => n.id.asc()])
+    .all();
+
+  return rows.map((row) => ({
+    id: row.id,
+    body: row.body,
+    senderId: row.senderId,
+    senderName: row.user?.name ?? "Tu amor",
+    senderSex: (row.user?.sex as Sex | undefined) ?? "female",
+    timeLabel: `${pad(row.createdAt.getHours())}:${pad(row.createdAt.getMinutes())}`,
+    dateLabel: formatDateLabel(row.createdAt, now),
+    dateKey: `${row.createdAt.getFullYear()}-${pad(row.createdAt.getMonth() + 1)}-${pad(row.createdAt.getDate())}`,
+  }));
 }
 
-export function countNotes(): number {
-  return db.select({ value: count() }).from(notes).get()?.value ?? 0;
+export async function countNotes(): Promise<number> {
+  const result = await db.orm.public.Note.aggregate((a) => ({
+    value: a.count(),
+  }));
+  return result.value;
 }
 
-export function getPartnerName(currentUserId: number): string {
-  const partner = db
-    .select({ name: users.name })
-    .from(users)
-    .where(ne(users.id, currentUserId))
-    .limit(1)
-    .get();
+export async function getPartnerName(currentUserId: number): Promise<string> {
+  const partner = await db.orm.public.User
+    .where((u) => u.id.neq(currentUserId))
+    .select("name")
+    .first();
   return partner?.name ?? "tu amor";
 }

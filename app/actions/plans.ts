@@ -1,8 +1,7 @@
 "use server";
 
-import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { db, plans } from "@/db";
+import { db } from "@/prisma/db";
 import { getSession } from "@/lib/auth";
 import {
   MAX_PLAN_DESCRIPTION_LENGTH,
@@ -45,13 +44,11 @@ export async function createPlan(input: {
     };
   }
 
-  db.insert(plans)
-    .values({
-      title,
-      description: rawDescription || null,
-      createdById: session.user.id,
-    })
-    .run();
+  await db.orm.public.Plan.create({
+    title,
+    description: rawDescription || null,
+    createdById: session.user.id,
+  });
 
   revalidatePlans();
   return { ok: true };
@@ -66,20 +63,18 @@ export async function togglePlan(planId: number): Promise<PlanResult> {
     return { ok: false, error: "El plan no es válido." };
   }
 
-  const plan = db
-    .select({ id: plans.id, done: plans.done })
-    .from(plans)
-    .where(eq(plans.id, planId))
-    .get();
+  const plan = await db.orm.public.Plan
+    .select("id", "done")
+    .first({ id: planId });
   if (!plan) {
     return { ok: false, error: "El plan ya no existe." };
   }
 
   const done = !plan.done;
-  db.update(plans)
-    .set({ done, completedAt: done ? new Date() : null })
-    .where(eq(plans.id, planId))
-    .run();
+  await db.orm.public.Plan.where({ id: planId }).updateFirst({
+    done,
+    completedAt: done ? new Date() : null,
+  });
 
   revalidatePlans();
   return { ok: true };
@@ -94,16 +89,12 @@ export async function deletePlan(planId: number): Promise<PlanResult> {
     return { ok: false, error: "El plan no es válido." };
   }
 
-  const plan = db
-    .select({ id: plans.id })
-    .from(plans)
-    .where(eq(plans.id, planId))
-    .get();
+  const plan = await db.orm.public.Plan.select("id").first({ id: planId });
   if (!plan) {
     return { ok: false, error: "El plan ya no existe." };
   }
 
-  db.delete(plans).where(eq(plans.id, planId)).run();
+  await db.orm.public.Plan.where({ id: planId }).deleteAll();
   revalidatePlans();
   return { ok: true };
 }

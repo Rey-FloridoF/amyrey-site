@@ -10,7 +10,7 @@ export default async function RecuerdosPage() {
   const session = await getSession();
   if (!session) redirect("/");
 
-  const photos = listPhotos();
+  const photos = await listPhotos();
 
   return (
     <main className="mx-auto w-full max-w-6xl px-5 py-10 sm:py-14">

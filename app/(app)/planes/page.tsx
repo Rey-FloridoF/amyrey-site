@@ -9,7 +9,7 @@ export default async function PlanesPage() {
   const session = await getSession();
   if (!session) redirect("/");
 
-  const plans = listPlans();
+  const plans = await listPlans();
 
   return (
     <main className="mx-auto w-full max-w-3xl px-5 py-10 sm:py-14">

@@ -1,9 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
-import { db, users, type Sex } from "@/db";
-import { getSession } from "@/lib/auth";
+import { db } from "@/prisma/db";
+import { getSession, type Sex } from "@/lib/auth";
 import { validateBirthDate } from "@/lib/dates";
 
 function normalizeDate(value: unknown): string | null {
@@ -44,12 +43,12 @@ export async function updateBirthDates(input: {
     if (error) return { ok: false, error: `${entry.label}: ${error}` };
   }
 
-  db.transaction((tx) => {
+  await db.transaction(async (tx) => {
     for (const entry of entries) {
-      tx.update(users)
-        .set({ birthDate: entry.value })
-        .where(eq(users.sex, entry.sex))
-        .run();
+      if (!entry.value) continue;
+      await tx.orm.public.User
+        .where({ sex: entry.sex })
+        .updateFirst({ birthDate: entry.value });
     }
   });
 

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { db, notes } from "@/db";
+import { db } from "@/prisma/db";
 import { getSession } from "@/lib/auth";
 import { MAX_NOTE_LENGTH } from "@/lib/constants";
 
@@ -24,7 +24,7 @@ export async function sendNote(
     };
   }
 
-  db.insert(notes).values({ senderId: session.user.id, body }).run();
+  await db.orm.public.Note.create({ senderId: session.user.id, body });
 
   revalidatePath("/notas");
   revalidatePath("/inicio");

@@ -1,11 +1,8 @@
-import { eq } from "drizzle-orm";
-import { couple, db } from "@/db";
+import { db } from "@/prisma/db";
 
-export function getMetDate(): string | null {
-  const row = db
-    .select({ metDate: couple.metDate })
-    .from(couple)
-    .where(eq(couple.id, 1))
-    .get();
+export async function getMetDate(): Promise<string | null> {
+  const row = await db.orm.public.Couple
+    .select("metDate")
+    .first({ id: 1 });
   return row?.metDate ?? null;
 }

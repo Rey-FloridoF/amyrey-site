@@ -1,5 +1,4 @@
-import { count, desc, eq } from "drizzle-orm";
-import { db, photos, users } from "@/db";
+import { db } from "@/prisma/db";
 
 const MONTHS_ES = [
   "ene",
@@ -33,38 +32,40 @@ export type GalleryPhoto = {
   dateLabel: string;
 };
 
-export function countPhotos(): number {
-  return db.select({ value: count() }).from(photos).get()?.value ?? 0;
+export async function countPhotos(): Promise<number> {
+  const result = await db.orm.public.Photo.aggregate((a) => ({
+    value: a.count(),
+  }));
+  return result.value;
 }
 
-export function listPhotos(): GalleryPhoto[] {
-  return db
-    .select({
-      id: photos.id,
-      publicId: photos.publicId,
-      secureUrl: photos.secureUrl,
-      width: photos.width,
-      height: photos.height,
-      format: photos.format,
-      bytes: photos.bytes,
-      caption: photos.caption,
-      uploaderName: users.name,
-      createdAt: photos.createdAt,
-    })
-    .from(photos)
-    .innerJoin(users, eq(photos.uploadedById, users.id))
-    .orderBy(desc(photos.createdAt), desc(photos.id))
-    .all()
-    .map((row) => ({
-      id: row.id,
-      publicId: row.publicId,
-      secureUrl: row.secureUrl,
-      width: row.width,
-      height: row.height,
-      format: row.format,
-      bytes: row.bytes,
-      caption: row.caption,
-      uploaderName: row.uploaderName,
-      dateLabel: formatDateLabel(row.createdAt),
-    }));
+export async function listPhotos(): Promise<GalleryPhoto[]> {
+  const rows = await db.orm.public.Photo
+    .select(
+      "id",
+      "publicId",
+      "secureUrl",
+      "width",
+      "height",
+      "format",
+      "bytes",
+      "caption",
+      "createdAt"
+    )
+    .include("user", (u) => u.select("name"))
+    .orderBy([(p) => p.createdAt.desc(), (p) => p.id.desc()])
+    .all();
+
+  return rows.map((row) => ({
+    id: row.id,
+    publicId: row.publicId,
+    secureUrl: row.secureUrl,
+    width: row.width,
+    height: row.height,
+    format: row.format,
+    bytes: row.bytes,
+    caption: row.caption,
+    uploaderName: row.user?.name ?? "Nosotros",
+    dateLabel: formatDateLabel(row.createdAt),
+  }));
 }

@@ -18,14 +18,21 @@ export default async function InicioPage() {
   if (!session) redirect("/");
 
   const greeting = session.user.sex === "female" ? "Bienvenida" : "Bienvenido";
-  const metDate = getMetDate();
-  const people = listCoupleProfiles();
+  const [metDate, people, photosCount, notesCount, plansCount, pendingPlansCount] =
+    await Promise.all([
+      getMetDate(),
+      listCoupleProfiles(),
+      countPhotos(),
+      countNotes(),
+      countPlans(),
+      countPendingPlans(),
+    ]);
   const reminders = getImportantDates({ metDate, people });
   const counts = {
-    photos: countPhotos(),
-    notes: countNotes(),
-    plans: countPlans(),
-    pendingPlans: countPendingPlans(),
+    photos: photosCount,
+    notes: notesCount,
+    plans: plansCount,
+    pendingPlans: pendingPlansCount,
   };
 
   return (

@@ -5,10 +5,9 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { promisify } from "node:util";
-import { eq, lt } from "drizzle-orm";
 import { io } from "next/cache";
 import { cookies, headers } from "next/headers";
-import { couple, db, loginAttempts, sessions, users, type Sex } from "@/db";
+import { db } from "@/prisma/db";
 import {
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
@@ -18,8 +17,7 @@ import { validateMetDate } from "@/lib/dates";
 
 const scrypt = promisify(scryptCallback);
 
-export { SESSION_COOKIE };
-export type { Sex };
+export type Sex = "female" | "male";
 
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_FAILED_ATTEMPTS = 5;
@@ -70,7 +68,8 @@ export function validatePassword(password: string): string | null {
 
 export async function hasAccounts(): Promise<boolean> {
   await io();
-  return db.select({ id: users.id }).from(users).limit(1).get() !== undefined;
+  const row = await db.orm.public.User.select("id").first();
+  return row !== null;
 }
 
 export async function getClientIp(): Promise<string> {
@@ -83,25 +82,24 @@ export async function getClientIp(): Promise<string> {
   );
 }
 
-function isRateLimited(identifier: string): boolean {
+async function isRateLimited(identifier: string): Promise<boolean> {
   const cutoff = new Date(Date.now() - RATE_LIMIT_WINDOW_MS);
-  db.delete(loginAttempts).where(lt(loginAttempts.createdAt, cutoff)).run();
-  const attempts = db
-    .select({ id: loginAttempts.id })
-    .from(loginAttempts)
-    .where(eq(loginAttempts.identifier, identifier))
+  await db.orm.public.LoginAttempt
+    .where((a) => a.createdAt.lt(cutoff))
+    .deleteAll();
+  const attempts = await db.orm.public.LoginAttempt
+    .where({ identifier })
+    .select("id")
     .all();
   return attempts.length >= MAX_FAILED_ATTEMPTS;
 }
 
-function recordFailedAttempt(identifier: string): void {
-  db.insert(loginAttempts).values({ identifier }).run();
+async function recordFailedAttempt(identifier: string): Promise<void> {
+  await db.orm.public.LoginAttempt.create({ identifier });
 }
 
-function clearFailedAttempts(identifier: string): void {
-  db.delete(loginAttempts)
-    .where(eq(loginAttempts.identifier, identifier))
-    .run();
+async function clearFailedAttempts(identifier: string): Promise<void> {
+  await db.orm.public.LoginAttempt.where({ identifier }).deleteAll();
 }
 
 export async function authenticate(
@@ -113,25 +111,25 @@ export async function authenticate(
 > {
   const identifier = `${ip}:${sex}`;
 
-  if (isRateLimited(identifier)) {
+  if (await isRateLimited(identifier)) {
     return {
       ok: false,
       error: "Demasiados intentos fallidos. Vuelve a intentarlo en 15 minutos.",
     };
   }
 
-  const user = db.select().from(users).where(eq(users.sex, sex)).get();
+  const user = await db.orm.public.User.where({ sex }).first();
   const valid = user
     ? await verifyPassword(password, user.passwordHash)
     : ((await dummyVerify(password)), false);
 
   if (!user || !valid) {
-    recordFailedAttempt(identifier);
+    await recordFailedAttempt(identifier);
     return { ok: false, error: "El sexo o la contraseña no son correctos." };
   }
 
-  clearFailedAttempts(identifier);
-  return { ok: true, user: { id: user.id, sex: user.sex, name: user.name } };
+  await clearFailedAttempts(identifier);
+  return { ok: true, user: { id: user.id, sex: user.sex as Sex, name: user.name } };
 }
 
 export async function createSession(
@@ -143,11 +141,16 @@ export async function createSession(
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
 
   // Se limpian sesiones caducadas y se revocan las anteriores de esta persona.
-  db.delete(sessions).where(lt(sessions.expiresAt, new Date())).run();
-  db.delete(sessions).where(eq(sessions.userId, userId)).run();
-  db.insert(sessions)
-    .values({ tokenHash, userId, expiresAt, userAgent: userAgent ?? null })
-    .run();
+  await db.orm.public.Session
+    .where((s) => s.expiresAt.lt(new Date()))
+    .deleteAll();
+  await db.orm.public.Session.where({ userId }).deleteAll();
+  await db.orm.public.Session.create({
+    tokenHash,
+    userId,
+    expiresAt,
+    userAgent: userAgent ?? null,
+  });
 
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE, token, {
@@ -169,27 +172,25 @@ export async function getSession(): Promise<{
   if (!token || !/^[A-Za-z0-9_-]{32,}$/.test(token)) return null;
 
   const tokenHash = sha256(token);
-  const row = db
-    .select({
-      id: users.id,
-      sex: users.sex,
-      name: users.name,
-      expiresAt: sessions.expiresAt,
-    })
-    .from(sessions)
-    .innerJoin(users, eq(sessions.userId, users.id))
-    .where(eq(sessions.tokenHash, tokenHash))
-    .get();
+  const row = await db.orm.public.Session
+    .where({ tokenHash })
+    .select("expiresAt")
+    .include("user", (u) => u.select("id", "sex", "name"))
+    .first();
 
-  if (!row) return null;
+  if (!row?.user) return null;
 
   if (row.expiresAt.getTime() <= Date.now()) {
-    db.delete(sessions).where(eq(sessions.tokenHash, tokenHash)).run();
+    await db.orm.public.Session.where({ tokenHash }).deleteAll();
     return null;
   }
 
   return {
-    user: { id: row.id, sex: row.sex, name: row.name },
+    user: {
+      id: row.user.id,
+      sex: row.user.sex as Sex,
+      name: row.user.name,
+    },
     expiresAt: row.expiresAt,
   };
 }
@@ -198,9 +199,9 @@ export async function destroySession(): Promise<void> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (token) {
-    db.delete(sessions)
-      .where(eq(sessions.tokenHash, sha256(token)))
-      .run();
+    await db.orm.public.Session
+      .where({ tokenHash: sha256(token) })
+      .deleteAll();
   }
   cookieStore.delete(SESSION_COOKIE);
 }
@@ -234,14 +235,18 @@ export async function setupAccounts(input: {
   ]);
 
   try {
-    db.transaction((tx) => {
-      tx.insert(users)
-        .values([
-          { sex: "female", name: femaleName, passwordHash: femaleHash },
-          { sex: "male", name: maleName, passwordHash: maleHash },
-        ])
-        .run();
-      tx.insert(couple).values({ id: 1, metDate }).run();
+    await db.transaction(async (tx) => {
+      await tx.orm.public.User.create({
+        sex: "female",
+        name: femaleName,
+        passwordHash: femaleHash,
+      });
+      await tx.orm.public.User.create({
+        sex: "male",
+        name: maleName,
+        passwordHash: maleHash,
+      });
+      await tx.orm.public.Couple.create({ id: 1, metDate });
     });
   } catch {
     return "No se pudieron crear las cuentas. Quizá ya fueron configuradas.";

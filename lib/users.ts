@@ -1,5 +1,5 @@
-import { asc } from "drizzle-orm";
-import { db, users, type Sex } from "@/db";
+import { db } from "@/prisma/db";
+import type { Sex } from "@/lib/auth";
 
 export type CoupleProfile = {
   id: number;
@@ -8,15 +8,16 @@ export type CoupleProfile = {
   birthDate: string | null;
 };
 
-export function listCoupleProfiles(): CoupleProfile[] {
-  return db
-    .select({
-      id: users.id,
-      name: users.name,
-      sex: users.sex,
-      birthDate: users.birthDate,
-    })
-    .from(users)
-    .orderBy(asc(users.id))
+export async function listCoupleProfiles(): Promise<CoupleProfile[]> {
+  const rows = await db.orm.public.User
+    .select("id", "name", "sex", "birthDate")
+    .orderBy((u) => u.id.asc())
     .all();
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    sex: row.sex as Sex,
+    birthDate: row.birthDate,
+  }));
 }

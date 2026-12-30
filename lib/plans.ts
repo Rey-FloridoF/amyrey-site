@@ -1,5 +1,4 @@
-import { asc, count, desc, eq } from "drizzle-orm";
-import { db, plans, users } from "@/db";
+import { db } from "@/prisma/db";
 
 const MONTHS_ES = [
   "ene",
@@ -25,40 +24,36 @@ export type PlanView = {
   createdLabel: string;
 };
 
-export function listPlans(): PlanView[] {
-  return db
-    .select({
-      id: plans.id,
-      title: plans.title,
-      description: plans.description,
-      done: plans.done,
-      createdByName: users.name,
-      createdAt: plans.createdAt,
-    })
-    .from(plans)
-    .innerJoin(users, eq(plans.createdById, users.id))
-    .orderBy(asc(plans.done), desc(plans.createdAt), desc(plans.id))
-    .all()
-    .map((row) => ({
-      id: row.id,
-      title: row.title,
-      description: row.description,
-      done: row.done,
-      createdByName: row.createdByName,
-      createdLabel: `${row.createdAt.getDate()} ${MONTHS_ES[row.createdAt.getMonth()]} ${row.createdAt.getFullYear()}`,
-    }));
+export async function listPlans(): Promise<PlanView[]> {
+  const rows = await db.orm.public.Plan
+    .select("id", "title", "description", "done", "createdAt")
+    .include("user", (u) => u.select("name"))
+    .orderBy([(p) => p.createdAt.desc(), (p) => p.id.desc()])
+    .all();
+
+  // Primero los planes pendientes (done = false), manteniendo el orden reciente.
+  rows.sort((a, b) => Number(a.done) - Number(b.done));
+
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    done: row.done,
+    createdByName: row.user?.name ?? "Nosotros",
+    createdLabel: `${row.createdAt.getDate()} ${MONTHS_ES[row.createdAt.getMonth()]} ${row.createdAt.getFullYear()}`,
+  }));
 }
 
-export function countPlans(): number {
-  return db.select({ value: count() }).from(plans).get()?.value ?? 0;
+export async function countPlans(): Promise<number> {
+  const result = await db.orm.public.Plan.aggregate((a) => ({
+    value: a.count(),
+  }));
+  return result.value;
 }
 
-export function countPendingPlans(): number {
-  return (
-    db
-      .select({ value: count() })
-      .from(plans)
-      .where(eq(plans.done, false))
-      .get()?.value ?? 0
-  );
+export async function countPendingPlans(): Promise<number> {
+  const result = await db.orm.public.Plan
+    .where({ done: false })
+    .aggregate((a) => ({ value: a.count() }));
+  return result.value;
 }

@@ -4,7 +4,7 @@ const cloudinaryCloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
 
 const nextConfig: NextConfig = {
   /* config options here */
-  serverExternalPackages: ["better-sqlite3"],
+  serverExternalPackages: ["pg", "@prisma/orm-postgres"],
   images: {
     remotePatterns: [
       {
